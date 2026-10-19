@@ -43,3 +43,6 @@ CLAUDE.local.md
 
 # The requirements list lives in a private repo, cloned at this path
 docs/requirements/
+
+# Machine-local wrappers (signing with the owner's key)
+*.local.sh

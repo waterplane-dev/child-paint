@@ -160,8 +160,9 @@ installs it on an attached device.
 Minimum Android version is 7.0 (API 24).
 
 A release build additionally needs signing material, which is not in the
-repository: copy `keystore.properties.example` to `keystore.properties` and fill
-it in. Without that file the release build is deliberately left unsigned rather
+repository: set `UPLOAD_STORE_FILE`, `UPLOAD_STORE_PASSWORD` and `UPLOAD_KEY_ALIAS`
+(`UPLOAD_KEY_PASSWORD` defaults to the store password), or copy
+`keystore.properties.example` to `keystore.properties` and fill it in. Without either the release build is deliberately left unsigned rather
 than falling back to the debug key, so the build cannot quietly produce
 something that looks shippable and that Google Play would reject. The full
 publishing sequence is in [docs/release-checklist.md](docs/release-checklist.md).

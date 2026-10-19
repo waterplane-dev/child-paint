@@ -5,13 +5,23 @@ plugins {
     id("org.jetbrains.kotlin.android")
 }
 
-// Release signing is read from an untracked keystore.properties (see
-// keystore.properties.example). When it is absent — a fresh clone, or CI — the
-// release build is left unsigned on purpose: falling back to the debug key would
-// produce an artifact that looks shippable and that Play rejects on upload.
+// Release signing comes from the UPLOAD_* environment first (UPLOAD_STORE_FILE,
+// UPLOAD_STORE_PASSWORD, UPLOAD_KEY_ALIAS, UPLOAD_KEY_PASSWORD — the last
+// defaults to the store password), else from an untracked keystore.properties
+// (see keystore.properties.example). When neither is there — a fresh clone, or
+// CI — the release build is left unsigned on purpose: falling back to the debug
+// key would produce an artifact that looks shippable and that Play rejects on upload.
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
-    if (keystorePropertiesFile.exists()) {
+    val env = System.getenv()
+    if (!env["UPLOAD_STORE_FILE"].isNullOrEmpty()) {
+        val missing = listOf("UPLOAD_STORE_PASSWORD", "UPLOAD_KEY_ALIAS").filter { env[it].isNullOrEmpty() }
+        if (missing.isNotEmpty()) throw GradleException("UPLOAD_STORE_FILE is set but ${missing.joinToString()} is not")
+        setProperty("storeFile", env["UPLOAD_STORE_FILE"])
+        setProperty("storePassword", env["UPLOAD_STORE_PASSWORD"])
+        setProperty("keyAlias", env["UPLOAD_KEY_ALIAS"])
+        setProperty("keyPassword", env["UPLOAD_KEY_PASSWORD"].takeUnless { it.isNullOrEmpty() } ?: env["UPLOAD_STORE_PASSWORD"])
+    } else if (keystorePropertiesFile.exists()) {
         keystorePropertiesFile.inputStream().use { load(it) }
     }
 }
