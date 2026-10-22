@@ -1,0 +1,9 @@
+{
+  "central": {
+    "untested": {
+      "run": ["python3", "scripts/health/untested.py"],
+      "why": "Kotlin tests in the same package import nothing, so import-based reach misses them",
+      "means": "share of main .kt files whose declarations no test names, directly or one hop through another main file"
+    }
+  }
+}
