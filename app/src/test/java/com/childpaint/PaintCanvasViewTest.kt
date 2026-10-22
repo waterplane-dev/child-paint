@@ -141,6 +141,10 @@ class PaintCanvasViewTest {
 
     // --- the rules --------------------------------------------------------------
 
+    /**
+     * A shape the child has just made is still live, not recorded: undo drops it
+     * rather than committing it and walking back over it.
+     */
     @Test
     fun undoDropsALiveShapeWithoutWalkingHistoryBack() {
         drawStroke()
@@ -154,6 +158,9 @@ class PaintCanvasViewTest {
         assertFalse("dropping a live shape leaves nothing to redo", view.canRedo)
     }
 
+    /**
+     * Otherwise the undo button sits dimmed while there is plainly something to undo.
+     */
     @Test
     fun canUndoCountsALiveShapeWhenHistoryIsEmpty() {
         assertFalse(view.canUndo)
@@ -162,6 +169,12 @@ class PaintCanvasViewTest {
         assertTrue(view.canUndo)
     }
 
+    /**
+     * Undo does not always mean "gone". A move and a caption are placed by eye, and
+     * "not quite right" is the usual reason for undoing one, so both come back live:
+     * the selection re-lifted from the restored bitmap, the caption re-boxed. Every
+     * other op is a plain step backwards.
+     */
     @Test
     fun undoingAMoveGivesBackTheSelectionLive() {
         val move = recordMove()
@@ -175,6 +188,10 @@ class PaintCanvasViewTest {
         assertEquals(move.src, selection!!.src)
     }
 
+    /**
+     * See [undoingAMoveGivesBackTheSelectionLive]: a caption walked back off the op
+     * list comes back live, with its words, box and turn.
+     */
     @Test
     fun undoingATextGivesBackTheCaptionLiveAsItWas() {
         view.tool = Tool.TEXT
@@ -214,6 +231,10 @@ class PaintCanvasViewTest {
         assertEquals(Color.WHITE, pixel(500f, 200f))
     }
 
+    /**
+     * Binning something just made first records it and then relocates it to
+     * nowhere (`RelocateOp(…, null)`), so one undo brings it back.
+     */
     @Test
     fun binningAFreshThingRecordsItThenRelocatesItToNowhere() {
         stampStar()
@@ -236,6 +257,11 @@ class PaintCanvasViewTest {
         assertEquals("one undo brings the star back", Color.RED, pixel(CX, CY))
     }
 
+    /**
+     * An empty box is thrown away when it settles. `live`'s setter ends the typing
+     * whenever the box stops being the live thing, so no path — settle, undo, bin,
+     * new page — leaves a keyboard up for a box that is gone.
+     */
     @Test
     fun anEmptyFreshTextBoxLeavesNoOpWhenSettled() {
         var keyboardPutAway = false
@@ -251,6 +277,10 @@ class PaintCanvasViewTest {
         assertTrue("settling the box being typed into ends the typing", keyboardPutAway)
     }
 
+    /**
+     * `Live.toOp()` returns null for it; anything else would make every stray
+     * marquee an undo step that changes nothing visible.
+     */
     @Test
     fun aSelectionThatNeverMovedLeavesNoOpWhenSettled() {
         val selection = liftSelection()
@@ -262,6 +292,10 @@ class PaintCanvasViewTest {
         assertTrue(view.recordedOps.isEmpty())
     }
 
+    /**
+     * Anything that reads or rewrites history settles the live thing first
+     * (`commitLive()` from undo, redo, clearPaper, onSizeChanged and the tool setter).
+     */
     @Test
     fun settlingALiveShapeIsNewWorkAndClearsTheRedoStack() {
         drawStroke()
@@ -291,6 +325,10 @@ class PaintCanvasViewTest {
         assertFalse(view.canRedo)
     }
 
+    /**
+     * Autosave runs off `exportBitmap()` every 1.2 s. Committing there settled every
+     * shape a second after it was drawn, and the adjustable window never opened.
+     */
     @Test
     fun exportingDrawsTheLiveShapeWithoutCommittingIt() {
         val star = stampStar()
@@ -303,6 +341,12 @@ class PaintCanvasViewTest {
         assertTrue(view.recordedOps.isEmpty())
     }
 
+    /**
+     * A pick-up deletes nothing. The originals stay in the op list and the held
+     * `Live` lists them in `hidden`; settling records `RelocateOp(hidden, content)`,
+     * which replay honours by skipping them. Undo pops the relocation and the
+     * originals reappear.
+     */
     @Test
     fun undoPutsAPickedUpThingBackWhereItWas() {
         stampStar()

@@ -50,6 +50,10 @@ class KidModeStateTest {
         assertFalse(state.expired)
     }
 
+    /**
+     * The timer is an absolute deadline, not a countdown, so the clock keeps running
+     * while the app is dead.
+     */
     @Test
     fun aDeadlineInThePastHasExpired() {
         start(minutes = 10)
@@ -59,6 +63,11 @@ class KidModeStateTest {
         assertEquals(0L, fresh().remainingSeconds)
     }
 
+    /**
+     * The lockout deadline is a persisted wall-clock instant, like the session
+     * deadline: anything held only in memory is reset by killing the app, which is
+     * precisely the move it is meant to survive.
+     */
     @Test
     fun wrongAnswersLockOutOnlyAfterTheLimit() {
         start(minutes = 10)

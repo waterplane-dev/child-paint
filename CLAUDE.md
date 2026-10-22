@@ -107,13 +107,13 @@ the size it was fitted at), so do not change the font casually.
 - The extras are reached by **holding** the lock in parent mode, where a tap
   starts kid mode. In kid mode that hold is the unlock instead, which is what
   keeps a child out of the photo picker — the gate is the mode, not a barrier.
-- A finished shape does **not** go straight into the bitmap. It becomes a
-  `PaintCanvasView.Live` and stays adjustable until the child touches somewhere
-  else, changes tool, or undoes. Anything that reads or rewrites history has to
-  settle it first — `commitLive()` is called from `undo`, `redo`, `clearPaper`,
-  `onSizeChanged` and the `tool` setter. `Live` has four subclasses —
-  `LiveShape`, `LiveSelection`, `LiveText`, `LiveGroup` — sharing one drag box
-  so one finger drags and two pinch and twist any of them.
+- A finished shape does not go into the bitmap: it stays a
+  `PaintCanvasView.Live` (`LiveShape`, `LiveSelection`, `LiveText`, `LiveGroup`;
+  one shared drag box, so one finger drags and two pinch and twist) until the
+  child touches elsewhere, changes tool or undoes. Anything that reads or
+  rewrites history settles it first —
+  `settlingALiveShapeIsNewWorkAndClearsTheRedoStack`,
+  `redoSettlesTheLiveShapeFirstSoThereIsNothingLeftToRedo`.
 - The hand's rectangle (`Tool.SELECT` dragged on empty paper) lifts pixels but
   **cuts nothing** until the selection settles: the pixels stay in the bitmap and the
   floating copy is painted over a paper-coloured hole at draw time. That is why
@@ -125,24 +125,19 @@ the size it was fitted at), so do not change the font casually.
   reproduces itself; keeping a copy would hang a bitmap off every drag. It also
   guards `Bitmap.createBitmap` returning the *source* for a whole-bitmap subset,
   which would mean erasing and recycling the live paper.
-- `exportBitmap()` is the exception: it **draws** the live shape into the
-  exported copy instead of committing it. Autosave runs off `exportBitmap` every
-  1.2 s, so committing there settled every shape a second after it was drawn and
-  the adjustable window never opened at all. It also has to copy the bitmap
-  *mutable* in that case — `Canvas` rejects an immutable one, which is a crash,
-  not a warning.
+- `exportBitmap()` draws the live shape into the copy instead of committing it
+  (`exportingDrawsTheLiveShapeWithoutCommittingIt`), and the copy must then be
+  *mutable* — `Canvas` rejects an immutable one, which is a crash.
 - The second pointer is still ignored everywhere except on a live shape. That
   rejection is deliberate (it is the palm of the hand holding the phone); pinch
   and twist are the one place it is wanted, gated on `adjusting`.
-- Undo drops a live shape rather than committing it and walking back over it, so
-  `canUndo` has to count the live shape too or the button sits dimmed.
-- Undo does not always mean "gone". A `MoveOp` or a `TextOp` walked back off the
-  op list comes back as a **live object** — the selection is re-lifted from the
-  restored bitmap, the caption is re-boxed — because both are placed by eye and
-  "not quite right" is the usual reason for undoing one. Every other op is a
-  plain step backwards. This is why undo cannot simply drop a live object and
-  stop: an untouched restored selection records nothing, so stopping there would
-  spend the press with the picture unchanged. `undo()` drops it and keeps going.
+- Undo drops a live shape and `canUndo` counts it; an undone `MoveOp` or
+  `TextOp` comes back live; an untouched restored selection is dropped and the
+  same press goes on — `undoDropsALiveShapeWithoutWalkingHistoryBack`,
+  `canUndoCountsALiveShapeWhenHistoryIsEmpty`,
+  `undoingAMoveGivesBackTheSelectionLive`,
+  `undoingATextGivesBackTheCaptionLiveAsItWas`,
+  `undoPastAnUntouchedRestoredSelectionAlsoUndoesTheOpBeforeIt`.
 - The toolbar is nine tools plus a **"..." drawer**, which is exactly two rows of
   five. It was eleven tools and a lonely orphan row, and the answer to "there are
   too many shapes to aim at" is not a third row. `TOOLS` is what a child reaches
@@ -167,27 +162,23 @@ the size it was fitted at), so do not change the font casually.
 - There is **no text dialog**. Typing goes to an invisible `textInput` field in
   the activity layout, and every change is handed to `typeText()`, which refits
   the live box on the paper; the done key is `finishTyping()`. `live`'s setter
-  ends the typing (`onTextEditEnded` puts the keyboard away) whenever the box
-  stops being the live thing, so no path — settle, undo, bin, new page — leaves a
-  keyboard up for a box that is gone. The keyboard must never resize the paper
-  (op coordinates are canvas pixels): on API 30+ the window is `adjustResize`
-  under edge-to-edge, which does not resize but reports the IME inset, and
-  `keepTypingInView()` *translates* the paper column up so the box clears it;
-  below 30 it is `adjustNothing`.
-- Every live thing has **five knobs on strings** — move (hangs below), size
-  (off the corner), turn (above, purple), a red bin (off the opposite corner)
-  and a green tick (off the other top corner) — whatever its size. The bin and
-  the tick act on lift, and only if the finger is still on them; the tick just
-  settles the thing (`commitLive()`), for a child who wants the knobs gone
-  without drawing something else. Turn is purple so green means only "done".
-  Binning a thing that was just made first records it and then relocates it to
-  nowhere (`RelocateOp(…, null)`), so one undo brings it back; a selection is
-  binned as an `EraseOp` of the pixels it lifted. They exist because a
-  four-year-old's fingertip covers a small shape completely: the finger holds the
-  knob, and the thing stays visible. They duplicate body-drag and pinch on
-  purpose; do not remove them as redundant. Knobs work off finger *deltas*, so a
-  knob pulled back onto the paper at an edge, or swung round to clear another
-  knob (`knobPlaces`), still moves the thing exactly as far as the finger moved.
+  puts the keyboard away (`onTextEditEnded`) whenever the box stops being live
+  (`anEmptyFreshTextBoxLeavesNoOpWhenSettled`). The keyboard must never resize
+  the paper (op coordinates are canvas pixels): on API 30+ the window is
+  `adjustResize` under edge-to-edge, which does not resize but reports the IME
+  inset, and `keepTypingInView()` *translates* the paper column up so the box
+  clears it; below 30 it is `adjustNothing`.
+- Every live thing has **five knobs on strings**, whatever its size: move
+  (below), size (off the corner), turn (above, purple, so green means only
+  "done"), a red bin and a green tick (the other two corners). Bin and tick act
+  on lift, only if the finger is still on them; the tick just settles
+  (`commitLive()`) for a child who wants the knobs gone. Binning:
+  `binningAFreshThingRecordsItThenRelocatesItToNowhere`; a selection is binned
+  as an `EraseOp` of the pixels it lifted. The knobs duplicate body-drag and
+  pinch on purpose — a four-year-old's fingertip covers a small shape
+  (R-positioning-001); do not remove them as redundant. Knobs work off finger
+  *deltas*, so one pulled back onto the paper at an edge, or swung round another
+  (`knobPlaces`), still moves the thing exactly as far as the finger moved.
 - Dragging out a shape, text box or selection hangs the pulled corner a
   string's length **above** the finger (`dragCorner`), easing in over the first
   few millimetres so it does not jump on touch-down. A plain tap with a shape
@@ -201,16 +192,16 @@ the size it was fitted at), so do not change the font casually.
   `StrokeOp`, one shape or text as itself. A later `MoveOp` over it, or a
   `ClearOp`, makes it unpickable — the hand then falls back to the rectangle.
   A tap on empty paper that puts a held thing down does only that.
-- A pick-up does not delete anything. The originals stay in `ops`; the held
-  `Live` lists them in `hidden`, and settling records a `RelocateOp(hidden,
-  content)` that replay honours by skipping them. Undo pops the relocation and
-  the originals reappear. This is why checkpoints go through
-  `checkpointUsable()` before replay: a snapshot that already has a now-hidden op
-  painted in is the wrong starting point. A pick-up nobody moved records nothing.
-- Tapping a live text without moving brings the keyboard back for it. There is
-  nowhere else a child would find "edit this". An empty box is thrown away when
-  it settles or on done — recorded as a deletion if the hand had picked it up —
-  and undo on an empty fresh box just removes the box.
+- A pick-up deletes nothing: settling records a `RelocateOp(hidden, content)`
+  that replay skips, and undo brings the originals back
+  (`undoPutsAPickedUpThingBackWhereItWas`). Hence checkpoints go through
+  `checkpointUsable()` before replay
+  (`HistoryTest.aSnapshotIsUnusableOnceALaterRelocationReachesIntoIt`). A
+  pick-up nobody moved records nothing.
+- Tapping a live text without moving brings the keyboard back — there is nowhere
+  else a child would find "edit this". An empty box is thrown away on settle or
+  done (`anEmptyFreshTextBoxLeavesNoOpWhenSettled`), recorded as a deletion if
+  the hand had picked it up; undo on an empty fresh box just removes it.
 - The save button opens **My pictures**: "Save this picture" (gallery PNG *and*
   an editable copy) plus a tile per kept picture. Opening one first puts the
   current paper away — under its own picture, or as a new one — unless it is
@@ -219,9 +210,8 @@ the size it was fitted at), so do not change the font casually.
   drop it, so a new page never overwrites the one it replaced. A store save with
   no session (ops still waiting for their paper size) leaves the stored ops alone.
   Hidden in kid mode along with the save button.
-- `Live.toOp()` may return null — a selection that was made and never moved. It
-  has to leave no op behind, or every stray marquee becomes an undo step that
-  changes nothing visible.
+- `Live.toOp()` may return null: a selection made and never moved leaves no op
+  (`aSelectionThatNeverMovedLeavesNoOpWhenSettled`).
 - `ShapeStyle` defaults to `FILLED`, not `OUTLINE`. `FILLED_OUTLINE` derives its
   rim from the fill (`shapeOutlineColor`) rather than taking a second colour, and
   strokes it at half the brush width: at the fat end of the size slider a
@@ -258,10 +248,10 @@ the size it was fitted at), so do not change the font casually.
   recreated activity read `canvas-ops.json` while its predecessor's last save
   was still writing it, restored stale ops, and autosaved them over the fresh
   ones. Autosave is held off (`restored`) until the restore has landed.
-- Kid mode lives on disk, deliberately. The activity re-applies it from
+- Kid mode lives on disk, deliberately: the activity re-applies it from
   `KidModeState` in `onStart`, so a force-stop re-enters kid mode instead of
-  escaping it, and the timer is an absolute deadline rather than a countdown so
-  the clock keeps running while the app is dead.
+  escaping it. The timer is an absolute deadline
+  (`KidModeStateTest.aDeadlineInThePastHasExpired`).
 - The window is edge-to-edge (`setDecorFitsSystemWindows(false)` plus inset
   padding on the root, and `windowLayoutInDisplayCutoutMode=shortEdges` in
   `values-v27`). Both parts are needed: without the cutout mode the notch strip
@@ -271,9 +261,8 @@ the size it was fitted at), so do not change the font casually.
   wrong sum counted, a child jabbing at the maths question would lock the parent
   out for five minutes at a time, which is a denial of service against the person
   the feature exists to serve.
-- The lockout deadline is a persisted wall-clock instant, like the session
-  deadline. Anything held only in memory is reset by killing the app, which is
-  precisely the move this is meant to survive.
+- The lockout deadline is a persisted wall-clock instant, so killing the app
+  does not reset it (`KidModeStateTest.wrongAnswersLockOutOnlyAfterTheLimit`).
 - `startLockTask()` is best-effort. Without device-owner provisioning Android
   shows a confirmation prompt and lets the user unpin by swiping up and holding.
   The persisted session is what actually holds the line; pinning just raises the
