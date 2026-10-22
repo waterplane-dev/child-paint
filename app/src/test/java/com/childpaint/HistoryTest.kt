@@ -36,6 +36,7 @@ class HistoryTest {
         assertEquals(listOf(a, b), h.ops)
     }
 
+    // pins R-undo-005
     @Test
     fun newWorkThrowsAwayWhatCouldHaveBeenRedone() {
         val h = History()

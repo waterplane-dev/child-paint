@@ -145,6 +145,7 @@ class PaintCanvasViewTest {
      * A shape the child has just made is still live, not recorded: undo drops it
      * rather than committing it and walking back over it.
      */
+    // pins R-undo-002
     @Test
     fun undoDropsALiveShapeWithoutWalkingHistoryBack() {
         drawStroke()
@@ -175,6 +176,7 @@ class PaintCanvasViewTest {
      * the selection re-lifted from the restored bitmap, the caption re-boxed. Every
      * other op is a plain step backwards.
      */
+    // pins R-undo-001, R-undo-002
     @Test
     fun undoingAMoveGivesBackTheSelectionLive() {
         val move = recordMove()
@@ -192,6 +194,7 @@ class PaintCanvasViewTest {
      * See [undoingAMoveGivesBackTheSelectionLive]: a caption walked back off the op
      * list comes back live, with its words, box and turn.
      */
+    // pins R-undo-002
     @Test
     fun undoingATextGivesBackTheCaptionLiveAsItWas() {
         view.tool = Tool.TEXT
@@ -214,6 +217,7 @@ class PaintCanvasViewTest {
         assertEquals(text.angle, live.angle, 0.001f)
     }
 
+    // pins R-undo-003
     @Test
     fun undoPastAnUntouchedRestoredSelectionAlsoUndoesTheOpBeforeIt() {
         drawStroke()
@@ -235,6 +239,7 @@ class PaintCanvasViewTest {
      * Binning something just made first records it and then relocates it to
      * nowhere (`RelocateOp(…, null)`), so one undo brings it back.
      */
+    // pins R-positioning-006
     @Test
     fun binningAFreshThingRecordsItThenRelocatesItToNowhere() {
         stampStar()
@@ -262,6 +267,7 @@ class PaintCanvasViewTest {
      * whenever the box stops being the live thing, so no path — settle, undo, bin,
      * new page — leaves a keyboard up for a box that is gone.
      */
+    // pins R-undo-004
     @Test
     fun anEmptyFreshTextBoxLeavesNoOpWhenSettled() {
         var keyboardPutAway = false
@@ -296,6 +302,7 @@ class PaintCanvasViewTest {
      * Anything that reads or rewrites history settles the live thing first
      * (`commitLive()` from undo, redo, clearPaper, onSizeChanged and the tool setter).
      */
+    // pins R-undo-005
     @Test
     fun settlingALiveShapeIsNewWorkAndClearsTheRedoStack() {
         drawStroke()
@@ -311,6 +318,7 @@ class PaintCanvasViewTest {
         assertTrue(view.recordedOps[0] is ShapeOp)
     }
 
+    // pins R-undo-005
     @Test
     fun redoSettlesTheLiveShapeFirstSoThereIsNothingLeftToRedo() {
         drawStroke()
@@ -347,6 +355,7 @@ class PaintCanvasViewTest {
      * which replay honours by skipping them. Undo pops the relocation and the
      * originals reappear.
      */
+    // pins R-positioning-003
     @Test
     fun undoPutsAPickedUpThingBackWhereItWas() {
         stampStar()

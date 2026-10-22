@@ -29,6 +29,7 @@ class KidModeStateTest {
     private fun start(minutes: Int) =
         fresh().start(minutes, pin = "1234", requirePin = true, requireMath = true, alertVibrate = true, alertSound = false)
 
+    // pins R-timer-001
     @Test
     fun aTimedSessionCountsDownFromItsLimit() {
         start(minutes = 10)
@@ -54,6 +55,7 @@ class KidModeStateTest {
      * The timer is an absolute deadline, not a countdown, so the clock keeps running
      * while the app is dead.
      */
+    // pins R-timer-001
     @Test
     fun aDeadlineInThePastHasExpired() {
         start(minutes = 10)
@@ -68,6 +70,7 @@ class KidModeStateTest {
      * deadline: anything held only in memory is reset by killing the app, which is
      * precisely the move it is meant to survive.
      */
+    // pins R-unlock-003
     @Test
     fun wrongAnswersLockOutOnlyAfterTheLimit() {
         start(minutes = 10)

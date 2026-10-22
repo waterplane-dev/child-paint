@@ -40,6 +40,7 @@ class PictureStoreTest {
     }
 
     /** What a kill between the photo and the op list leaves: the new photo, the old list. */
+    // pins R-pictures-003
     @Test
     fun theOpListOpensWithThePhotoItNamesNotTheNewestOne() {
         store.save("p1", session("a", bitmap(8)), bitmap(8))
@@ -58,6 +59,7 @@ class PictureStoreTest {
     }
 
     /** Pictures saved before photos were named by id kept theirs as paper.png. */
+    // pins R-pictures-004
     @Test
     fun aPictureFromBeforeNamedPhotosStillOpensWithIt() {
         store.save("p1", session("a", bitmap(8)), bitmap(8))

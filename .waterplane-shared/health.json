@@ -5,5 +5,15 @@
       "why": "Kotlin tests in the same package import nothing, so import-based reach misses them",
       "means": "share of main .kt files whose declarations no test names, directly or one hop through another main file"
     }
-  }
+  },
+  "readings": [
+    {
+      "key": "requirementsPinned",
+      "name": "Requirements pinned by a test",
+      "means": "Share of the person's requirements in docs/requirements/ that a test cites as pinning it; what a regression would trip over.",
+      "better": "higher",
+      "unit": "share",
+      "run": ["python3", "scripts/health/requirements-pinned.py"]
+    }
+  ]
 }

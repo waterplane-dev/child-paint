@@ -40,6 +40,7 @@ class OpCodecTest {
 
     private fun session(ops: List<DrawOp>, paper: String? = "photo-1") = OpCodec.Session(1080, 1800, paper, ops)
 
+    // pins R-positioning-004
     @Test
     fun everyOpKindSurvivesARoundTrip() {
         val json = OpCodec.encode(session(everyKind))
@@ -77,6 +78,7 @@ class OpCodecTest {
     }
 
     /** RelocateOp.hidden is positional: an op from a newer version must keep its slot. */
+    // pins R-pictures-004
     @Test
     fun anUnknownOpKeepsItsPlaceAndIsWrittenBackUnchanged() {
         val json = JSONObject(OpCodec.encode(session(everyKind.take(3))))
@@ -95,6 +97,7 @@ class OpCodecTest {
         assertEquals("unicorn", again.getString("id"))
     }
 
+    // pins R-pictures-004
     @Test
     fun aShapeKindThisVersionDoesNotKnowCostsOnlyThatShape() {
         val json = OpCodec.encode(session(everyKind.take(3))).replace("\"HEART\"", "\"DRAGON\"")
@@ -109,6 +112,7 @@ class OpCodecTest {
         assertNull(OpCodec.decode(json))
     }
 
+    // pins R-pictures-004
     @Test
     fun aFileFromAnOlderVersionIsRead() {
         val json = JSONObject(OpCodec.encode(session(everyKind))).put("v", 0).toString()
