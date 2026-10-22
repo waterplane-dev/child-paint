@@ -157,7 +157,7 @@ class PaintCanvasView @JvmOverloads constructor(
      * does something else. Because it is not in the bitmap, moving it costs one
      * redraw and no replay at all.
      */
-    private abstract class Live(
+    internal abstract class Live(
         var x0: Float, var y0: Float, var x1: Float, var y1: Float,
         var angle: Float
     ) {
@@ -227,7 +227,7 @@ class PaintCanvasView @JvmOverloads constructor(
         abstract fun toOp(): DrawOp?
     }
 
-    private class LiveShape(
+    internal class LiveShape(
         val kind: ShapeKind,
         x0: Float, y0: Float, x1: Float, y1: Float,
         var color: Int,
@@ -244,7 +244,7 @@ class PaintCanvasView @JvmOverloads constructor(
      * selection settles — so the hole is painted at draw time and undoing is just
      * a matter of dropping the selection and letting the paper show through again.
      */
-    private class LiveSelection(
+    internal class LiveSelection(
         val src: Rect,
         val piece: Bitmap,
         val paperColor: Int
@@ -270,7 +270,7 @@ class PaintCanvasView @JvmOverloads constructor(
      * after every change. So more letters come out smaller, and the size knob or a
      * pinch makes the box — and with it the words — bigger or smaller.
      */
-    private class LiveText(
+    internal class LiveText(
         var text: String,
         x0: Float, y0: Float, x1: Float, y1: Float,
         var color: Int,
@@ -298,7 +298,7 @@ class PaintCanvasView @JvmOverloads constructor(
      * rendered layer. It only ever scales evenly: [frame] is where the layer came
      * from, and a carried face stretched sideways is not a face any more.
      */
-    private class LiveGroup(
+    internal class LiveGroup(
         val members: List<DrawOp>,
         val frame: Rect,
         val layer: Bitmap,
@@ -352,7 +352,7 @@ class PaintCanvasView @JvmOverloads constructor(
      * are tapped rather than dragged: the bin throws the thing away, the tick
      * puts it down so the knobs go and the picture can be looked at.
      */
-    private enum class Knob { MOVE, SIZE, TURN, DELETE, DONE }
+    internal enum class Knob { MOVE, SIZE, TURN, DELETE, DONE }
 
     /** The knob the gesture in flight is dragging, if any. */
     private var knobDrag: Knob? = null
@@ -429,6 +429,12 @@ class PaintCanvasView @JvmOverloads constructor(
 
     val canUndo: Boolean get() = history.canUndo || live != null
     val canRedo: Boolean get() = history.canRedo
+
+    // Read-only windows for PaintCanvasViewTest, which pins the undo and live-object
+    // rules that otherwise live only in CLAUDE.md.
+    internal val recordedOps: List<DrawOp> get() = history.ops
+    internal val currentLive: Live? get() = live
+    internal fun knobCenter(knob: Knob): PointF? = live?.let { knobPlaces(it)[knob]?.second }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)

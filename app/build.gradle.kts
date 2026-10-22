@@ -80,6 +80,12 @@ android {
         jvmTarget = "17"
     }
 
+    // PaintCanvasViewTest builds the real view, which loads the caption font and
+    // the knob glyphs from the app's own resources.
+    testOptions {
+        unitTests.isIncludeAndroidResources = true
+    }
+
     // AGP otherwise writes a Google-encrypted dependency list into the APK
     // signing block. F-Droid's scanner rejects that blob, and nobody but Google
     // can read it. The bundle keeps it: Play is the one reader it is meant for.
