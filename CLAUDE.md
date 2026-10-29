@@ -21,7 +21,8 @@ control.
 
 ```
 ./gradlew assembleDebug          # debug APK -> app/build/outputs/apk/debug/
-./gradlew testDebugUnitTest      # JVM unit tests (Robolectric: OpCodec, History, KidModeState, FloodFill)
+./gradlew testDebugUnitTest      # JVM unit tests (Robolectric: OpCodec, History, KidModeState, FloodFill,
+                                 #   PictureStore, PaintCanvasView)
 ./gradlew installDebug           # build + install on the attached device
 ./gradlew bundleRelease          # AAB for Play -> app/build/outputs/bundle/release/
 ```
@@ -64,6 +65,9 @@ shippable and that Play rejects. See `docs/release-checklist.md`.
 - `PhotoPaper.kt` — decodes a picked photo and letterboxes it into a
   canvas-sized bitmap.
 - `KidModeDialogs.kt` — the parent's setup dialog and the guarded unlock flow.
+- `BrushSizeSlider.kt` — the brush-size control: a wedge in the current colour
+  whose thumb dot shows the size; the whole wedge is the tap target.
+- `KidChrome.kt` — the one button style and chrome helpers (see Look and feel).
 - `SquareView.kt` — a view that is as tall as it is wide. The colour swatches are
   weight-laid-out, so a fixed height made them ellipses on most screen widths.
 - `MainActivity.kt` — builds the toolbar in code (weighted grid rows, so it fits
@@ -81,9 +85,16 @@ the size it was fitted at), so do not change the font casually.
 
 ## Things that will bite you
 
+Area rules live in skills, loaded when you edit that area: **`canvas-objects`**
+(live shapes, the hand, selection, knobs, the text tool, shapes, the tool drawer,
+and how undo treats them — the rules `PaintCanvasViewTest` pins) and
+**`kid-mode`** (lock and unlock, the timer alarm, the parent extras and photo
+paper, edge-to-edge). The rules below apply to any change.
+
 - The activity is **locked to portrait**. Op coordinates are stored in canvas
   pixels, so a size change would misplace every replayed op. Unlocking rotation
-  means normalising those coordinates first.
+  means normalising those coordinates first. The same rule is why the keyboard
+  must never resize the paper and why the toolbar is reparented, not hidden.
 - `restoreSession()` puts back the saved op list (`canvas-ops.json`) over its
   photo (`paper-<id>.png`), and falls back to the flat `canvas.png` as a
   `basePicture` when the ops cannot be used. Ops are canvas pixels, so they are
@@ -95,18 +106,6 @@ the size it was fitted at), so do not change the font casually.
   `setPaperPicture()` (the photo extra) does the same but clears the op list
   first: a new page is a new picture, and replaying the old ops would stamp a
   child's drawing onto a photo they have never seen.
-- Clearing does **not** get rid of a photo: `ClearOp` paints the paper colour
-  over it, but `basePicture` stays installed and undo walks back onto it. That is
-  right for the clear button and wrong for "done with this photo", which is what
-  `useBlankPaper()` is for — it drops `basePicture` and the history with it. The
-  photo button offers it as "Plain paper"; without that there was no way out of a
-  photo at all, which is exactly how it shipped the first time.
-- `PhotoPaper` returns a bitmap that is exactly canvas-sized, letterboxed on the
-  paper colour. It has to: `replayAll()` stretches `basePicture` across the whole
-  view, so a photo of any other aspect ratio arrives squashed.
-- The extras are reached by **holding** the lock in parent mode, where a tap
-  starts kid mode. In kid mode that hold is the unlock instead, which is what
-  keeps a child out of the photo picker — the gate is the mode, not a barrier.
 - A finished shape does not go into the bitmap: it stays a
   `PaintCanvasView.Live` (`LiveShape`, `LiveSelection`, `LiveText`, `LiveGroup`;
   one shared drag box, so one finger drags and two pinch and twist) until the
@@ -114,94 +113,9 @@ the size it was fitted at), so do not change the font casually.
   rewrites history settles it first —
   `settlingALiveShapeIsNewWorkAndClearsTheRedoStack`,
   `redoSettlesTheLiveShapeFirstSoThereIsNothingLeftToRedo`.
-- The hand's rectangle (`Tool.SELECT` dragged on empty paper) lifts pixels but
-  **cuts nothing** until the selection settles: the pixels stay in the bitmap and the
-  floating copy is painted over a paper-coloured hole at draw time. That is why
-  undoing a selection is free — `discardLive()` drops it and the picture is
-  already correct — and why `drawLive()` has to paint the hole in the export
-  copy too, or an autosave taken mid-drag stores the piece twice.
-- `MoveOp` stores no pixels. It re-reads them out of the bitmap it is handed,
-  which during a replay is exactly the state it saw when committed, so the move
-  reproduces itself; keeping a copy would hang a bitmap off every drag. It also
-  guards `Bitmap.createBitmap` returning the *source* for a whole-bitmap subset,
-  which would mean erasing and recycling the live paper.
 - `exportBitmap()` draws the live shape into the copy instead of committing it
   (`exportingDrawsTheLiveShapeWithoutCommittingIt`), and the copy must then be
   *mutable* — `Canvas` rejects an immutable one, which is a crash.
-- The second pointer is still ignored everywhere except on a live shape. That
-  rejection is deliberate (it is the palm of the hand holding the phone); pinch
-  and twist are the one place it is wanted, gated on `adjusting`.
-- Undo drops a live shape and `canUndo` counts it; an undone `MoveOp` or
-  `TextOp` comes back live; an untouched restored selection is dropped and the
-  same press goes on — `undoDropsALiveShapeWithoutWalkingHistoryBack`,
-  `canUndoCountsALiveShapeWhenHistoryIsEmpty`,
-  `undoingAMoveGivesBackTheSelectionLive`,
-  `undoingATextGivesBackTheCaptionLiveAsItWas`,
-  `undoPastAnUntouchedRestoredSelectionAlsoUndoesTheOpBeforeIt`.
-- The toolbar is nine tools plus a **"..." drawer**, which is exactly two rows of
-  five. It was eleven tools and a lonely orphan row, and the answer to "there are
-  too many shapes to aim at" is not a third row. `TOOLS` is what a child reaches
-  for without thinking; `MORE_TOOLS` (and the dress-up extras) live in the
-  drawer, and the drawer button *wears the icon of whatever was picked out of it*
-  — otherwise the toolbar shows no selected tool at all while one is active.
-- A selection is grown to a **two-centimetre minimum** (`MIN_SELECTION_MM`,
-  measured in real millimetres via `COMPLEX_UNIT_MM`, clamped because some
-  devices report a nonsense `xdpi`) and slid back inside the paper, and a plain
-  tap grabs a box that size. Short drags used to be rejected outright, which is
-  why selecting felt like it did nothing: a small child's drag is a smudge.
-- The marquee is two strokes — a pale solid halo under dark dashes. One
-  translucent grey box disappeared into a dark scribble, which is precisely the
-  picture someone is most likely to be moving something around on.
-- Text is a box, and the **font size is an output**. The child draws the
-  rectangle; `LiveText.reflow()` sets the size to the largest at which the words
-  fit it (`fitTextSize`: wrapped to the width, inside the height, no word broken)
-  and `drawTextBox` centres the block in it. So typing more makes letters
-  smaller, the size knob and a pinch resize the box and the words follow, and the
-  size slider does not touch text. `TextOp` still stores the size it was fitted
-  at, so replay never refits.
-- There is **no text dialog**. Typing goes to an invisible `textInput` field in
-  the activity layout, and every change is handed to `typeText()`, which refits
-  the live box on the paper; the done key is `finishTyping()`. `live`'s setter
-  puts the keyboard away (`onTextEditEnded`) whenever the box stops being live
-  (`anEmptyFreshTextBoxLeavesNoOpWhenSettled`). The keyboard must never resize
-  the paper (op coordinates are canvas pixels): on API 30+ the window is
-  `adjustResize` under edge-to-edge, which does not resize but reports the IME
-  inset, and `keepTypingInView()` *translates* the paper column up so the box
-  clears it; below 30 it is `adjustNothing`.
-- Every live thing has **five knobs on strings**, whatever its size: move
-  (below), size (off the corner), turn (above, purple, so green means only
-  "done"), a red bin and a green tick (the other two corners). Bin and tick act
-  on lift, only if the finger is still on them; the tick just settles
-  (`commitLive()`) for a child who wants the knobs gone. Binning:
-  `binningAFreshThingRecordsItThenRelocatesItToNowhere`; a selection is binned
-  as an `EraseOp` of the pixels it lifted. The knobs duplicate body-drag and
-  pinch on purpose — a four-year-old's fingertip covers a small shape
-  (R-positioning-001); do not remove them as redundant. Knobs work off finger
-  *deltas*, so one pulled back onto the paper at an edge, or swung round another
-  (`knobPlaces`), still moves the thing exactly as far as the finger moved.
-- Dragging out a shape, text box or selection hangs the pulled corner a
-  string's length **above** the finger (`dragCorner`), easing in over the first
-  few millimetres so it does not jump on touch-down. A plain tap with a shape
-  tool stamps a 3 cm shape.
-- The hand (`Tool.SELECT`) picks up what is already placed. `ObjectPicker`
-  finds the topmost op under the finger and carries every later op mostly inside
-  it; a later bucket fill is carried only if, re-run on the transparent carry
-  layer, it stays off the layer's edge — one that escapes was a background fill.
-  Several things travel as one `GroupOp` (a rendered layer, so a carried fill
-  cannot flood into what it lands on); one brush line goes back as a remapped
-  `StrokeOp`, one shape or text as itself. A later `MoveOp` over it, or a
-  `ClearOp`, makes it unpickable — the hand then falls back to the rectangle.
-  A tap on empty paper that puts a held thing down does only that.
-- A pick-up deletes nothing: settling records a `RelocateOp(hidden, content)`
-  that replay skips, and undo brings the originals back
-  (`undoPutsAPickedUpThingBackWhereItWas`). Hence checkpoints go through
-  `checkpointUsable()` before replay
-  (`HistoryTest.aSnapshotIsUnusableOnceALaterRelocationReachesIntoIt`). A
-  pick-up nobody moved records nothing.
-- Tapping a live text without moving brings the keyboard back — there is nowhere
-  else a child would find "edit this". An empty box is thrown away on settle or
-  done (`anEmptyFreshTextBoxLeavesNoOpWhenSettled`), recorded as a deletion if
-  the hand had picked it up; undo on an empty fresh box just removes it.
 - The save button opens **My pictures**: "Save this picture" (gallery PNG *and*
   an editable copy) plus a tile per kept picture. Opening one first puts the
   current paper away — under its own picture, or as a new one — unless it is
@@ -210,15 +124,6 @@ the size it was fitted at), so do not change the font casually.
   drop it, so a new page never overwrites the one it replaced. A store save with
   no session (ops still waiting for their paper size) leaves the stored ops alone.
   Hidden in kid mode along with the save button.
-- `Live.toOp()` may return null: a selection made and never moved leaves no op
-  (`aSelectionThatNeverMovedLeavesNoOpWhenSettled`).
-- `ShapeStyle` defaults to `FILLED`, not `OUTLINE`. `FILLED_OUTLINE` derives its
-  rim from the fill (`shapeOutlineColor`) rather than taking a second colour, and
-  strokes it at half the brush width: at the fat end of the size slider a
-  full-width rim is wider than most shapes are tall and swallows the shape.
-- Dress-up shapes are drawn from the same drag rectangle as the other shapes.
-  Glasses and umbrella draw in two passes, because their wire parts (the bridge,
-  the handle) are zero-area paths that vanish under `Paint.Style.FILL`.
 - The toolbar is **reparented**, not rebuilt, when the hide-the-tools extra is
   switched on: it moves from `paperColumn` into `toolbarOverlay` and floats over
   the paper. It cannot simply be hidden in the column — that resizes the canvas,
@@ -232,15 +137,11 @@ the size it was fitted at), so do not change the font casually.
 - Autosave hands the IO thread an unencoded `OpCodec.Session`; `OpCodec.encode`
   must not run on the UI thread (the JSON grows with every stroke point). Ops are
   immutable, which is what makes handing them across safe — keep them so.
-- The expiry alert is fired from the one-second tick and guarded by a persisted
-  `KEY_ALERTED`. Without the flag it re-fires every second while the overlay is
-  up; without *persisting* it, a relaunch after time is up sets it off again.
-  The ringtone is held so unlock can silence it, and it stops itself after
-  `ALARM_MS` regardless.
 - Autosave writes `filesDir/canvas.png` (plus `canvas-ops.json`, and the photo
-  once as `paper-<id>.png`) ~1.2 s after each finished op **and** on `onStop`. The debounced write is not belt-and-braces: kid mode blocks Home and
-  Back, so killing the app is the only exit a child can reach, and a kill never
-  runs `onStop`. It is separate from the 💾 button, which exports to the gallery.
+  once as `paper-<id>.png`) ~1.2 s after each finished op **and** on `onStop`.
+  The debounced write is not belt-and-braces: kid mode blocks Home and Back, so
+  killing the app is the only exit a child can reach, and a kill never runs
+  `onStop`. It is separate from the 💾 button, which exports to the gallery.
   The debounce has a 10 s ceiling (`AUTOSAVE_MAX_WAIT_MS`): a child who never
   pauses would otherwise never be saved.
 - Every file read and write goes through one **process-wide** executor
@@ -252,29 +153,29 @@ the size it was fitted at), so do not change the font casually.
   `KidModeState` in `onStart`, so a force-stop re-enters kid mode instead of
   escaping it. The timer is an absolute deadline
   (`KidModeStateTest.aDeadlineInThePastHasExpired`).
-- The window is edge-to-edge (`setDecorFitsSystemWindows(false)` plus inset
-  padding on the root, and `windowLayoutInDisplayCutoutMode=shortEdges` in
-  `values-v27`). Both parts are needed: without the cutout mode the notch strip
-  stays black once kid mode hides the system bars.
-- The unlock lockout (`KidModeState.registerFailedUnlock`) is deliberately
-  charged only to the **last** step of the unlock — the PIN when one is set. If a
-  wrong sum counted, a child jabbing at the maths question would lock the parent
-  out for five minutes at a time, which is a denial of service against the person
-  the feature exists to serve.
-- The lockout deadline is a persisted wall-clock instant, so killing the app
-  does not reset it (`KidModeStateTest.wrongAnswersLockOutOnlyAfterTheLimit`).
 - `startLockTask()` is best-effort. Without device-owner provisioning Android
   shows a confirmation prompt and lets the user unpin by swiping up and holding.
   The persisted session is what actually holds the line; pinning just raises the
   bar. Do not claim the app is escape-proof.
+- `OpCodec`'s compatibility rules (header of `OpCodec.kt`) protect every saved
+  picture: a new kind of op gets a new `t` and an existing op is never reshaped;
+  a new field is optional with a default; `VERSION` goes up only for a change old
+  readers would get *wrong*, and a file from a newer version is refused (the flat
+  picture stands in). Breaking one throws away a child's kept pictures.
+- The app declares no `INTERNET` permission and sets `allowBackup="false"` with
+  backup and device-transfer rules that exclude every domain (`AndroidManifest.xml`,
+  `res/xml/`). The privacy policy and
+  Play listing say nothing leaves the phone and nothing is backed up or
+  transferred; a new permission, network call or SDK, or re-enabled backup, makes
+  them false — change `docs/` in the same commit.
 
 ## Publishing
 
 `docs/` holds everything the Play submission needs: `privacy-policy.md` (served
 by GitHub Pages once the repo is public — Play's Families policy makes that URL
 mandatory), `store-listing.md`, and `release-checklist.md`. Claims about kid mode
-in any of them must stay inside what screen pinning actually does; see the last
-bullet above.
+in any of them must stay inside what screen pinning actually does; see the
+`startLockTask()` bullet above.
 
 ## USMC conventions
 
