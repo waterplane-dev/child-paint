@@ -23,7 +23,7 @@ import kotlin.math.sin
 /**
  * The view's own undo and live-object rules, driven through its touch handling
  * and public methods. [HistoryTest] covers the op list on its own; these are the
- * rules on top of it that CLAUDE.md's "Things that will bite you" describes —
+ * rules on top of it that the `canvas-objects` skill describes —
  * what undo does to a thing still floating above the paper, what settling records,
  * and what autosave must leave alone.
  *
