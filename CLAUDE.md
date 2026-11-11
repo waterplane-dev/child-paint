@@ -22,7 +22,7 @@ control.
 ```
 ./gradlew assembleDebug          # debug APK -> app/build/outputs/apk/debug/
 ./gradlew testDebugUnitTest      # JVM unit tests (Robolectric: OpCodec, History, KidModeState, FloodFill,
-                                 #   PictureStore, PaintCanvasView)
+                                 #   PictureStore, PaintCanvasView, KidModeDialogs, ParentSettings)
 ./gradlew installDebug           # build + install on the attached device
 ./gradlew bundleRelease          # AAB for Play -> app/build/outputs/bundle/release/
 ```
