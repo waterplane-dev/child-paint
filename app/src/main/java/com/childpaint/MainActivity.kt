@@ -182,6 +182,7 @@ class MainActivity : AppCompatActivity() {
      * would otherwise not be saved at all until they stopped.
      */
     private fun scheduleAutosave() {
+        if (isDestroyed) return
         val now = SystemClock.uptimeMillis()
         if (unsavedSince == 0L) unsavedSince = now
         val ceiling = unsavedSince + AUTOSAVE_MAX_WAIT_MS - now
@@ -393,13 +394,15 @@ class MainActivity : AppCompatActivity() {
      * and put back on launch, independently of the explicit save-to-gallery button.
      */
     private fun persistPicture() {
-        if (!restored) return
+        if (!restored || isDestroyed) return
         // Copy on the UI thread (cheap); encode both the PNG and the op list off it
         // (not cheap — the JSON grows with every point of every stroke).
         val bitmap = binding.paintView.exportBitmap() ?: return
         val session = binding.paintView.saveSession()
         unsavedSince = 0L
-        IO.execute {
+        // Latest wins: a save still waiting behind a slow write is superseded by this
+        // one, so the queue never holds more than one bitmap copy.
+        AUTOSAVES.submit {
             try {
                 File(filesDir, AUTOSAVE_NAME).writePngAtomically(bitmap)
                 if (session != null) persistSession(session)
@@ -587,6 +590,7 @@ class MainActivity : AppCompatActivity() {
         IO.execute {
             val paper = PhotoPaper.load(this, uri, width, height, paperColor)
             runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
                 if (paper == null) {
                     toast(getString(R.string.photo_failed))
                     return@runOnUiThread
@@ -1127,6 +1131,7 @@ class MainActivity : AppCompatActivity() {
         IO.execute {
             val loaded = try { pictures.load(id) } catch (e: Exception) { null }
             runOnUiThread {
+                if (isDestroyed) return@runOnUiThread
                 if (loaded == null) {
                     toast(getString(R.string.picture_open_failed))
                     return@runOnUiThread
@@ -1248,6 +1253,9 @@ class MainActivity : AppCompatActivity() {
          * threads race on the same temp file.
          */
         val IO: ExecutorService = Executors.newSingleThreadExecutor()
+
+        /** Autosaves only, latest wins; drained on [IO] so ordering against it holds. */
+        private val AUTOSAVES = LatestOnly(IO)
 
         /** Long enough to fetch a grown-up, short enough not to be a punishment. */
         const val ALARM_MS = 8000L
