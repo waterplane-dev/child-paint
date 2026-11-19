@@ -441,10 +441,9 @@ class MainActivity : AppCompatActivity() {
         IO.execute {
             val flatFile = File(filesDir, AUTOSAVE_NAME)
             val flat = if (flatFile.exists()) BitmapFactory.decodeFile(flatFile.absolutePath) else null
-            val sessionFile = File(filesDir, SESSION_NAME)
-            val session = if (sessionFile.exists()) {
-                try { OpCodec.decode(sessionFile.readText()) } catch (e: Exception) { null }
-            } else null
+            // An op list this version cannot read is moved aside here, on IO, before
+            // restoreSession can schedule the first autosave that would replace it.
+            val session = readSessionOrSetAside(File(filesDir, SESSION_NAME))
             val paper = session?.paperId?.let { id ->
                 val file = File(filesDir, "$PAPER_PREFIX$id.png")
                 if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null

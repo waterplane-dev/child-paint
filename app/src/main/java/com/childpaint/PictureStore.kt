@@ -57,7 +57,11 @@ class PictureStore(context: Context) {
             val paperFile = File(dir, paperName)
             if (!paperFile.exists()) paperFile.writePngAtomically(session.paper)
         }
-        File(dir, OPS).writeTextAtomically(OpCodec.encode(session.session))
+        // load() opens an unreadable op list flat and leaves it be; this save is
+        // what would destroy it, so it is moved aside first (see SessionFiles).
+        val ops = File(dir, OPS)
+        setAsideIfUnreadable(ops)
+        ops.writeTextAtomically(OpCodec.encode(session.session))
         dir.listFiles()?.forEach { file ->
             if (file.name != paperName && (file.name == LEGACY_PAPER || file.name.startsWith(PAPER_PREFIX))) file.delete()
         }

@@ -125,4 +125,74 @@ class OpCodecTest {
         assertNull(OpCodec.decode(json.substring(0, json.length / 2)))
         assertNull(OpCodec.decode(""))
     }
+
+    /**
+     * A v1 file as the shipped app wrote it, frozen. Every other test here writes
+     * its input with today's encoder, so a reshaped op would round-trip happily and
+     * still break every kept picture. This file must never be regenerated or edited:
+     * if it stops decoding, the change broke the compatibility rules in [OpCodec].
+     */
+    @Test
+    fun aFrozenVersionOneFileStillReadsAsTheOpsItWasWrittenFrom() {
+        val json = javaClass.classLoader!!.getResource("golden/ops-v1.json")!!.readText()
+        val back = OpCodec.decode(json)!!
+        assertEquals(1080, back.width)
+        assertEquals(1800, back.height)
+        assertEquals("photo-1", back.paperId)
+        assertEquals(11, back.ops.size)
+        assertTrue(back.ops.none { it is UnknownOp })
+
+        (back.ops[0] as StrokeOp).let {
+            assertEquals(listOf(1.5f, 2f, 30.3f, 40.8f), it.points.toList()) // points are kept to one decimal
+            assertEquals(red, it.color)
+            assertEquals(12f, it.width)
+            assertTrue(!it.eraser)
+        }
+        assertTrue((back.ops[1] as StrokeOp).eraser)
+        (back.ops[2] as ShapeOp).let {
+            assertEquals(ShapeKind.HEART, it.kind)
+            assertEquals(listOf(10f, 20f, 110f, 140f), listOf(it.x0, it.y0, it.x1, it.y1))
+            assertEquals(red, it.color)
+            assertEquals(8f, it.width)
+            assertEquals(ShapeStyle.FILLED_OUTLINE, it.style)
+            assertEquals(33f, it.angle)
+        }
+        (back.ops[3] as TextOp).let {
+            assertEquals("Mama", it.text)
+            assertEquals(RectF(50f, 60f, 250f, 120f), it.box)
+            assertEquals(42f, it.size)
+            assertEquals(-10f, it.angle)
+        }
+        (back.ops[4] as FillOp).let {
+            assertEquals(listOf(70, 80, 48), listOf(it.x, it.y, it.tolerance))
+            assertEquals(red, it.color)
+        }
+        (back.ops[5] as MoveOp).let {
+            assertEquals(Rect(0, 0, 100, 100), it.src)
+            assertEquals(RectF(200f, 200f, 300f, 320f), it.dst)
+            assertEquals(15f, it.angle)
+            assertEquals(white, it.paperColor)
+        }
+        (back.ops[6] as EraseOp).let {
+            assertEquals(Rect(5, 6, 7, 8), it.rect)
+            assertEquals(white, it.paperColor)
+        }
+        assertEquals(white, (back.ops[7] as ClearOp).color)
+        (back.ops[8] as GroupOp).let {
+            assertEquals(2, it.members.size)
+            assertEquals(ShapeKind.OVAL, (it.members[0] as ShapeOp).kind)
+            assertTrue(it.members[1] is FillOp)
+            assertEquals(Rect(-4, -4, 54, 54), it.frame)
+            assertEquals(RectF(100f, 100f, 158f, 158f), it.dst)
+            assertEquals(90f, it.angle)
+        }
+        (back.ops[9] as RelocateOp).let {
+            assertEquals(listOf(2, 3), it.hidden.toList())
+            assertEquals(ShapeKind.STAR, (it.content as ShapeOp).kind)
+        }
+        (back.ops[10] as RelocateOp).let {
+            assertEquals(listOf(0), it.hidden.toList())
+            assertNull(it.content)
+        }
+    }
 }
