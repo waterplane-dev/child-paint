@@ -59,6 +59,25 @@ class History {
     }
 
     /**
+     * Where a replay that starts after the first [from] ops lays its snapshots: at
+     * the first usable count at least [interval] past the previous snapshot, or
+     * past [from], which is itself the last usable one. The replay copies only the
+     * tail of this list — the rest would be dropped again at once — so it needs
+     * the whole chain to know where the tail falls.
+     */
+    fun replaySnapshotPoints(from: Int, interval: Int, held: IntArray = NONE): List<Int> {
+        val points = mutableListOf<Int>()
+        var last = from
+        for (count in from + 1..done.size) {
+            if (count - last >= interval && snapshotUsable(count, held)) {
+                points += count
+                last = count
+            }
+        }
+        return points
+    }
+
+    /**
      * Which of the snapshots taken after [counts] ops (oldest first) to let go of
      * when there are too many: one that can no longer start a replay, or else the
      * oldest. Keeping a dead one over a live one leaves every undo replaying from

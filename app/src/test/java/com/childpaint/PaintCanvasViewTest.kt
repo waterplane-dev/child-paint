@@ -39,12 +39,15 @@ class PaintCanvasViewTest {
 
     @Before
     fun layOut() {
-        view = PaintCanvasView(ApplicationProvider.getApplicationContext())
-        view.measure(
+        view = laidOutView()
+    }
+
+    private fun laidOutView() = PaintCanvasView(ApplicationProvider.getApplicationContext()).apply {
+        measure(
             View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY)
         )
-        view.layout(0, 0, W, H)
+        layout(0, 0, W, H)
     }
 
     // --- gestures ---------------------------------------------------------------
@@ -138,6 +141,20 @@ class PaintCanvasViewTest {
     }
 
     private fun pixel(x: Float, y: Float): Int = view.exportBitmap()!!.getPixel(x.toInt(), y.toInt())
+
+    /** A horizontal line across the paper, [i] lines down, each in its own colour. */
+    private fun stripe(i: Int): StrokeOp {
+        val y = stripeY(i)
+        return StrokeOp(floatArrayOf(100f, y, 980f, y), Color.rgb(i * 37 % 200, i * 91 % 200, i * 53 % 200), 12f)
+    }
+
+    private fun stripeY(i: Int) = 20f + 30f * i
+
+    /** [ops] replayed from the first one on a fresh view, with no snapshot in the way. */
+    private fun replayedFromScratch(ops: List<DrawOp>) = laidOutView().run {
+        restoreSession(OpCodec.Session(W, H, null, ops), null, null)
+        exportBitmap()!!
+    }
 
     // --- the rules --------------------------------------------------------------
 
@@ -371,6 +388,57 @@ class PaintCanvasViewTest {
         assertNull(view.currentLive)
         assertEquals(1, view.recordedOps.size)
         assertEquals("the star is back on the paper", Color.RED, pixel(CX, CY))
+    }
+
+    /**
+     * A full replay of a long history lays a snapshot every CHECKPOINT_INTERVAL ops
+     * but keeps only the last two. It copies only those two — not one per interval
+     * that is recycled at once — and keeps the very same ones, so undo walking back
+     * past them still lands on the right picture.
+     */
+    @Test
+    fun undoAfterALongRestoredHistoryStillShowsTheRightPicture() {
+        val ops = (0 until 60).map { stripe(it) }
+        view.restoreSession(OpCodec.Session(W, H, null, ops), null, null)
+        assertEquals(listOf(48, 60), view.checkpointCounts)
+        assertEquals("only the snapshots that are kept are copied", 2, view.snapshotCopies)
+
+        repeat(30) { view.undo() }
+
+        assertEquals(30, view.recordedOps.size)
+        // The undo to 47 ops replayed from the first op and kept 24 and 36; 36 went
+        // with the undo to 35.
+        assertEquals(listOf(24), view.checkpointCounts)
+        assertEquals(4, view.snapshotCopies)
+        assertTrue(view.exportBitmap()!!.sameAs(replayedFromScratch(ops.take(30))))
+    }
+
+    /**
+     * A move of something early leaves no usable snapshot before it, so the replay's
+     * snapshots wait until just after the move. Undoing past the move must bring the
+     * early thing back and still find snapshots to start from.
+     */
+    @Test
+    fun undoAcrossARelocationOfAnEarlyThingStillShowsTheRightPicture() {
+        val moved = StrokeOp(floatArrayOf(100f, 1850f, 980f, 1850f), stripe(2).color, 12f)
+        val ops = (0 until 40).map { stripe(it) } + RelocateOp(intArrayOf(2), moved) +
+            (41 until 60).map { stripe(it) }
+        view.restoreSession(OpCodec.Session(W, H, null, ops), null, null)
+        assertEquals(listOf(41, 53), view.checkpointCounts)
+        assertEquals(2, view.snapshotCopies)
+        assertEquals("line 2 has been moved away", Color.WHITE, pixel(CX, stripeY(2)))
+
+        repeat(20) { view.undo() }
+
+        assertEquals(40, view.recordedOps.size)
+        assertEquals("line 2 is back", stripe(2).color, pixel(CX, stripeY(2)))
+        assertEquals(listOf(24, 36), view.checkpointCounts)
+        assertTrue(view.exportBitmap()!!.sameAs(replayedFromScratch(ops.take(40))))
+
+        repeat(10) { view.undo() }
+
+        assertEquals(listOf(24), view.checkpointCounts)
+        assertTrue(view.exportBitmap()!!.sameAs(replayedFromScratch(ops.take(30))))
     }
 
     private companion object {

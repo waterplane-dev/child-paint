@@ -105,4 +105,28 @@ class HistoryTest {
         assertEquals(1, h.snapshotToDrop(listOf(2, 24, 32)))
         assertEquals(0, h.snapshotToDrop(listOf(2, 32)))
     }
+
+    /**
+     * A replay's snapshot points are a chain: each is the first usable count a full
+     * interval past the one before, so the replay has to walk the whole chain to
+     * know which points are its last two, the only ones worth copying.
+     */
+    @Test
+    fun replaySnapshotPointsSkipWhatALaterRelocationReachesInto() {
+        val h = History()
+        repeat(60) { h.record(op()) }
+        assertEquals(listOf(12, 24, 36, 48, 60), h.replaySnapshotPoints(0, 12))
+        assertEquals(listOf(36, 48, 60), h.replaySnapshotPoints(24, 12))
+        assertEquals(listOf(19, 31, 43, 55), h.replaySnapshotPoints(7, 12))
+
+        // Op 40 takes op 2 back: no snapshot of 3..40 ops is a usable start, so the
+        // chain waits for 41 and goes on from there, not from 12.
+        val r = History()
+        repeat(40) { r.record(op()) }
+        r.record(RelocateOp(intArrayOf(2), null))
+        repeat(19) { r.record(op()) }
+        assertEquals(listOf(41, 53), r.replaySnapshotPoints(0, 12))
+        // Nothing while something is held: every count past it would be missing it.
+        assertEquals(emptyList<Int>(), r.replaySnapshotPoints(0, 12, held = intArrayOf(0)))
+    }
 }

@@ -16,6 +16,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.util.AttributeSet
+import android.util.Log
 import android.util.TypedValue
 import android.view.MotionEvent
 import android.view.View
@@ -435,6 +436,11 @@ class PaintCanvasView @JvmOverloads constructor(
     internal val recordedOps: List<DrawOp> get() = history.ops
     internal val currentLive: Live? get() = live
     internal fun knobCenter(knob: Knob): PointF? = live?.let { knobPlaces(it)[knob]?.second }
+    /** Op counts of the snapshots held right now, oldest first. */
+    internal val checkpointCounts: List<Int> get() = checkpoints.map { it.opCount }
+    /** Full-bitmap copies made for snapshots since the view was built. */
+    internal var snapshotCopies = 0
+        private set
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
@@ -479,9 +485,22 @@ class PaintCanvasView @JvmOverloads constructor(
             // would squash a face to fit the new shape.
             basePicture?.let { canvas.drawBitmap(it, null, fitRect(it), null) }
         }
-        for (i in (from?.opCount ?: 0) until ops.size) {
+        val start = from?.opCount ?: 0
+        // A full replay passes a snapshot point every CHECKPOINT_INTERVAL ops, and
+        // copying each one (8-10 MB) only for all but the last MAX_CHECKPOINTS to be
+        // recycled at once cost about N/12 bitmap copies on the UI thread. Only the
+        // points that survive are copied: the same op counts as before, so the
+        // snapshots kept, and every later undo, are unchanged.
+        val started = System.nanoTime()
+        val keep = if (live?.lifted == true) emptySet()
+        else history.replaySnapshotPoints(start, CHECKPOINT_INTERVAL).takeLast(MAX_CHECKPOINTS).toSet()
+        for (i in start until ops.size) {
             if (i !in hidden) ops[i].apply(canvas, bmp)
-            checkpointDuringReplay(i + 1, bmp)
+            if (i + 1 in keep) checkpointDuringReplay(i + 1, bmp)
+        }
+        if (BuildConfig.DEBUG) {
+            // Measured on a device before deciding whether replay needs more than this.
+            Log.d(TAG, "replayed ${ops.size - start} of ${ops.size} ops in ${(System.nanoTime() - started) / 1_000_000} ms")
         }
         invalidate()
     }
@@ -506,6 +525,7 @@ class PaintCanvasView @JvmOverloads constructor(
 
     private fun addCheckpoint(count: Int, bmp: Bitmap) {
         checkpoints += Checkpoint(count, bmp.copy(Bitmap.Config.ARGB_8888, false))
+        snapshotCopies++
         while (checkpoints.size > MAX_CHECKPOINTS) {
             checkpoints.removeAt(history.snapshotToDrop(checkpoints.map { it.opCount })).bitmap.recycle()
         }
@@ -1668,6 +1688,7 @@ class PaintCanvasView @JvmOverloads constructor(
         const val HELD_SCALE = 1.05f
         const val WIGGLE_MS = 450L
         const val WIGGLE_DEGREES = 6.0
+        const val TAG = "PaintCanvasView"
         const val CHECKPOINT_INTERVAL = 12
         const val MAX_CHECKPOINTS = 2
     }
