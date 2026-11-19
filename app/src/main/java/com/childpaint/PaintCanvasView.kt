@@ -107,6 +107,16 @@ class PaintCanvasView @JvmOverloads constructor(
     private val history = History()
     private val ops: List<DrawOp> get() = history.ops
 
+    /**
+     * The paper width the current op list's coordinates belong to. The paper can
+     * change width without a recreate (split-screen, freeform, fold), and ops stay
+     * in the pixels they were drawn at, so [saveSession] must stamp this, not the
+     * current width — else a kill in the narrow window makes the next full-width
+     * launch refuse the ops ([fitsPaper]). Follows the paper while there is
+     * nothing to misplace.
+     */
+    private var opsWidth = 0
+
     private var bitmap: Bitmap? = null
     private var bitmapCanvas: Canvas? = null
 
@@ -452,8 +462,10 @@ class PaintCanvasView @JvmOverloads constructor(
         bitmap = bmp
         bitmapCanvas = Canvas(bmp)
         dropCheckpointsAfter(0)
+        if (ops.isEmpty() && !history.canRedo) opsWidth = w
         pendingSession?.let { session ->
             if (fitsPaper(session, w)) {
+                opsWidth = session.width
                 history.reset(session.ops)
                 basePicture = pendingPaper
                 basePictureId = session.paperId
@@ -570,6 +582,7 @@ class PaintCanvasView @JvmOverloads constructor(
     fun setPaperPicture(picture: Bitmap) {
         live = null
         history.reset()
+        opsWidth = width
         dropCheckpointsAfter(0)
         basePicture = picture
         basePictureId = UUID.randomUUID().toString()
@@ -588,6 +601,7 @@ class PaintCanvasView @JvmOverloads constructor(
     fun useBlankPaper() {
         live = null
         history.reset()
+        opsWidth = width
         dropCheckpointsAfter(0)
         basePicture = null
         basePictureId = null
@@ -606,6 +620,7 @@ class PaintCanvasView @JvmOverloads constructor(
     fun restoreSession(session: OpCodec.Session?, paper: Bitmap?, flat: Bitmap?) {
         live = null
         history.reset()
+        opsWidth = width
         dropCheckpointsAfter(0)
         basePicture = flat
         basePictureId = flat?.let { UUID.randomUUID().toString() }
@@ -614,6 +629,7 @@ class PaintCanvasView @JvmOverloads constructor(
         pendingPaper = if (usable) paper else null
         if (usable && fitsPaper(session!!, width)) {
             history.reset(session.ops)
+            opsWidth = session.width
             basePicture = paper
             basePictureId = session.paperId
             pendingSession = null
@@ -651,7 +667,7 @@ class PaintCanvasView @JvmOverloads constructor(
         if (width <= 0 || height <= 0 || pendingSession != null) return null
         val all = ops.toMutableList()
         live?.toOp()?.let { all += it }
-        return SavedSession(OpCodec.Session(width, height, basePictureId, all), basePicture)
+        return SavedSession(OpCodec.Session(if (all.isEmpty()) width else opsWidth, height, basePictureId, all), basePicture)
     }
 
     /**
@@ -687,6 +703,7 @@ class PaintCanvasView @JvmOverloads constructor(
     private fun commit(op: DrawOp) {
         val bmp = bitmap ?: return
         val canvas = bitmapCanvas ?: return
+        if (ops.isEmpty()) opsWidth = width
         history.record(op)
         op.apply(canvas, bmp)
         maybeCheckpoint()
