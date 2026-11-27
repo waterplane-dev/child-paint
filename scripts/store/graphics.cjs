@@ -28,10 +28,11 @@ const svg = (s) => `<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height=
     await p.close();
   };
   await shot(512, 512, svg(512), "icon.png");
-  await shot(1024, 500, `<div style="width:1024px;height:500px;background:${CREAM};display:flex;align-items:center;gap:56px;padding-left:72px;box-sizing:border-box;font-family:F">
-    <div style="border-radius:76px;overflow:hidden;width:340px;height:340px;flex:none">${svg(340)}</div>
-    <div><div style="font-size:80px;white-space:nowrap;font-weight:600;color:${INK};line-height:1">Little Painter</div>
-    <div style="font-size:42px;font-weight:400;color:${SOFT};margin-top:22px;line-height:1.3">Draw, fill and play.<br>No ads. No internet.</div></div></div>`, "featureGraphic.png");
+  // Centred, inside x 130..894: Play's developer page shows this at about 16:9 and cuts ~67 px off each side.
+  await shot(1024, 500, `<div style="width:1024px;height:500px;background:${CREAM};display:flex;align-items:center;justify-content:center;gap:44px;font-family:F">
+    <div style="border-radius:60px;overflow:hidden;width:270px;height:270px;flex:none">${svg(270)}</div>
+    <div><div style="font-size:70px;white-space:nowrap;font-weight:600;color:${INK};line-height:1">Little Painter</div>
+    <div style="font-size:36px;font-weight:400;color:${SOFT};margin-top:20px;line-height:1.3">Draw, fill and play.<br>No ads. No internet.</div></div></div>`, "featureGraphic.png");
   await b.close();
   console.log("wrote icon.png and featureGraphic.png to " + out);
 })();
