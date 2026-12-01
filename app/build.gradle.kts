@@ -88,14 +88,14 @@ dependencies {
     // PickVisualMedia: the system photo picker, which needs no gallery permission
     // and shows the child's whole library to nobody but the person holding it.
     implementation("androidx.activity:activity:1.8.2")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("com.google.android.material:material:1.12.0")
-    implementation("androidx.constraintlayout:constraintlayout:2.1.4")
+    implementation("androidx.appcompat:appcompat:1.8.0")
+    implementation("com.google.android.material:material:1.14.0")
+    implementation("androidx.constraintlayout:constraintlayout:2.2.2")
 
     testImplementation("junit:junit:4.13.2")
     // Rect, RectF, org.json and SharedPreferences are throwing stubs in a plain JVM
     // test. Robolectric supplies real ones, so the saved-picture format and the
     // kid-mode clock can be tested without a device.
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.18.1")
     testImplementation("androidx.test:core:1.6.1")
 }
