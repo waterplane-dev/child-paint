@@ -28,9 +28,6 @@ why they are there — for example, the activity is locked to portrait because
 drawing operations are stored in canvas pixels, and the paint bucket matches
 within a colour tolerance rather than exactly.
 
-What the app is expected to do, item by item, is in
-[docs/requirements/](docs/requirements/README.md).
-
 ## Building and testing
 
 ```

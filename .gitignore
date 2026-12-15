@@ -40,3 +40,6 @@ CLAUDE.local.md
 # waterplane phone↔repo transport — do not commit
 .waterplane
 .usmc
+
+# The requirements list lives in a private repo, cloned at this path
+docs/requirements/
