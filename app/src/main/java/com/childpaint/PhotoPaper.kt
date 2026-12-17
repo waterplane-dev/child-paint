@@ -8,9 +8,9 @@ import android.graphics.ImageDecoder
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.RectF
-import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import androidx.exifinterface.media.ExifInterface
 import kotlin.math.max
 import kotlin.math.min
 
@@ -56,6 +56,10 @@ object PhotoPaper {
     } catch (e: Exception) {
         // A corrupt or unreadable pick must not take the app down mid-session.
         null
+    } catch (e: OutOfMemoryError) {
+        // Nor may one too big to decode: this runs on the IO worker, where an
+        // uncaught error kills the process and the drawing in progress with it.
+        null
     }
 
     /** Pre-P: BitmapFactory ignores EXIF, so the rotation has to be applied by hand. */
@@ -87,10 +91,16 @@ object PhotoPaper {
         return rotated
     }
 
-    /** Largest power-of-two shrink that still covers the canvas at full detail. */
-    private fun sampleSize(srcW: Int, srcH: Int, dstW: Int, dstH: Int): Int {
+    /**
+     * Largest power-of-two shrink that still covers the photo's letterboxed size at
+     * full detail. Letterboxing fits the photo by its tighter side, so only that
+     * side has to stay at least canvas-sized; the other ends up smaller anyway.
+     * Requiring both (as this once did) left a long panorama undecimated — a
+     * 50000 x 2000 picture decoded at 400 MB and took the app down.
+     */
+    internal fun sampleSize(srcW: Int, srcH: Int, dstW: Int, dstH: Int): Int {
         var sample = 1
-        while (srcW / (sample * 2) >= dstW && srcH / (sample * 2) >= dstH) sample *= 2
+        while (srcW / (sample * 2) >= dstW || srcH / (sample * 2) >= dstH) sample *= 2
         return max(1, sample)
     }
 }

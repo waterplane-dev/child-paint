@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
+import android.media.MediaScannerConnection
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
@@ -436,15 +437,18 @@ class MainActivity : AppCompatActivity() {
      */
     private fun restoreLastPicture() {
         IO.execute {
+            // An OutOfMemoryError here is uncaught on the worker, which kills the
+            // process, and since this runs on every launch the app would never open
+            // again. Losing the stand-ins beats that: the paper just starts blank.
             val flatFile = File(filesDir, AUTOSAVE_NAME)
-            val flat = if (flatFile.exists()) BitmapFactory.decodeFile(flatFile.absolutePath) else null
+            val flat = if (flatFile.exists()) decodeOrNull(flatFile) else null
             val sessionFile = File(filesDir, SESSION_NAME)
             val session = if (sessionFile.exists()) {
-                try { OpCodec.decode(sessionFile.readText()) } catch (e: Exception) { null }
+                try { OpCodec.decode(sessionFile.readText()) } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
             } else null
             val paper = session?.paperId?.let { id ->
                 val file = File(filesDir, "$PAPER_PREFIX$id.png")
-                if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                if (file.exists()) decodeOrNull(file) else null
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
@@ -1013,6 +1017,16 @@ class MainActivity : AppCompatActivity() {
      * the hand can pick them up again; holding one offers to throw it away.
      */
     private fun showPictures() {
+        // The folder is read on the IO worker, which also puts it after any delete
+        // or save still queued there: read here, a picture just thrown away came
+        // straight back in the grid that reopened over it.
+        IO.execute {
+            val entries = try { pictures.list() } catch (e: Exception) { emptyList() }
+            runOnUiThread { if (!isDestroyed && !isFinishing) showPictures(entries) }
+        }
+    }
+
+    private fun showPictures(entries: List<PictureStore.Entry>) {
         lateinit var dialog: BottomSheetDialog
         val columns = 3
         val grid = LinearLayout(this).apply {
@@ -1027,7 +1041,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val current = currentPictureId
-        for (entry in pictures.list()) {
+        for (entry in entries) {
             tiles += pictureTile(entry.thumb, null, selected = entry.id == current).apply {
                 setOnClickListener {
                     dialog.dismiss()
@@ -1077,7 +1091,17 @@ class MainActivity : AppCompatActivity() {
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             if (thumb != null) {
-                BitmapFactory.decodeFile(thumb.absolutePath)?.let { setImageBitmap(it) }
+                // Off the UI thread: one decode per kept picture, and there may be
+                // dozens. RGB_565 halves the memory; a thumbnail is opaque anyway.
+                IO.execute {
+                    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                    val bitmap = try {
+                        BitmapFactory.decodeFile(thumb.absolutePath, options)
+                    } catch (e: OutOfMemoryError) {
+                        null
+                    }
+                    if (bitmap != null) runOnUiThread { setImageBitmap(bitmap) }
+                }
             } else {
                 setImageResource(R.drawable.ic_save)
                 imageTintList = ColorStateList.valueOf(Color.WHITE)
@@ -1125,7 +1149,7 @@ class MainActivity : AppCompatActivity() {
         val flat = binding.paintView.exportBitmap()
         if (flat != null) storeCurrentPicture(flat, currentPictureId ?: newPictureId(), skipIfBlank = true)
         IO.execute {
-            val loaded = try { pictures.load(id) } catch (e: Exception) { null }
+            val loaded = try { pictures.load(id) } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
             runOnUiThread {
                 if (loaded == null) {
                     toast(getString(R.string.picture_open_failed))
@@ -1151,6 +1175,13 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
+    private fun decodeOrNull(file: File): Bitmap? = try {
+        BitmapFactory.decodeFile(file.absolutePath)
+    } catch (e: OutOfMemoryError) {
+        Log.w(TAG, "out of memory decoding $file", e)
+        null
+    }
+
     private fun isBlank(bitmap: Bitmap, paper: Int): Boolean {
         val pixels = IntArray(bitmap.width * bitmap.height)
         bitmap.getPixels(pixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
@@ -1160,21 +1191,29 @@ class MainActivity : AppCompatActivity() {
     private fun newPictureId() = "p${System.currentTimeMillis()}"
 
     private fun saveViaMediaStore(bitmap: Bitmap, name: String): Boolean {
+        // Pending until the PNG is whole: the gallery hides it meanwhile, and a
+        // save that fails part-way is deleted instead of left as a broken picture.
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$GALLERY_FOLDER")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: return false
-        return try {
+        val written = try {
             contentResolver.openOutputStream(uri)?.use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             } ?: false
         } catch (e: Exception) {
-            contentResolver.delete(uri, null, null)
             false
         }
+        if (!written) {
+            contentResolver.delete(uri, null, null)
+            return false
+        }
+        contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        return true
     }
 
     private fun saveToLegacyPictures(bitmap: Bitmap, name: String): Boolean = try {
@@ -1184,10 +1223,13 @@ class MainActivity : AppCompatActivity() {
         )
         dir.mkdirs()
         val file = File(dir, name)
-        FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        val written = FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        if (!written) file.delete()
         // Without this the picture does not show up in the gallery until a reboot.
-        MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, name, null)
-        true
+        // A scan, not MediaStore.insertImage: that one stores a second, JPEG copy,
+        // so every save showed up twice.
+        if (written) MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf("image/png"), null)
+        written
     } catch (e: Exception) {
         false
     }

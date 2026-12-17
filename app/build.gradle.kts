@@ -88,6 +88,10 @@ dependencies {
     // PickVisualMedia: the system photo picker, which needs no gallery permission
     // and shows the child's whole library to nobody but the person holding it.
     implementation("androidx.activity:activity:1.8.2")
+    // Reads the rotation of a picked photo before Android 9 decodes it upright by
+    // itself. The framework ExifInterface on those versions has known parsing
+    // bugs, and a picked photo is a file from anywhere.
+    implementation("androidx.exifinterface:exifinterface:1.3.6")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("com.google.android.material:material:1.12.0")
     implementation("androidx.constraintlayout:constraintlayout:2.1.4")

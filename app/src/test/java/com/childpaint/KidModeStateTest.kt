@@ -89,4 +89,22 @@ class KidModeStateTest {
         start(minutes = 10)
         assertEquals(0L, fresh().unlockBlockedSeconds)
     }
+
+    /**
+     * Both deadlines are wall-clock instants, so a clock set back (by hand, or by a
+     * network time correction) moves them into the far future. Neither may then run
+     * longer than it was set for: not the lockout, which would shut the parent out,
+     * and not the session, which would hand the child unlimited time.
+     */
+    @Test
+    fun aClockSetBackStretchesNeitherTheLockoutNorTheSession() {
+        start(minutes = 10)
+        val year = 365L * 24 * 60 * 60 * 1000
+        context.getSharedPreferences("kid_mode", Context.MODE_PRIVATE).edit()
+            .putLong(KidModeState.KEY_BLOCKED_UNTIL, System.currentTimeMillis() + year)
+            .putLong(KidModeState.KEY_DEADLINE, System.currentTimeMillis() + year)
+            .commit()
+        assertEquals(KidModeState.LOCKOUT_MS / 1000L, fresh().unlockBlockedSeconds)
+        assertEquals(600L, fresh().remainingSeconds)
+    }
 }

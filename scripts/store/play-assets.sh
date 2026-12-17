@@ -33,7 +33,9 @@ STRING=260
 sdrag() { drag "$1" "$2" "$3" "$(($4+STRING))"; }
 drag() { a shell input swipe "$1" "$2" "$3" "$4" "${5:-1200}"; sleep 0.5; chk "drag $*"; }
 chk() { [ -z "${DEBUG:-}" ] || focus_ok || echo "LOST after $1" >&2; }
-focus_ok() { a shell dumpsys window | grep mCurrentFocus | grep -q "$PKG"; }
+# Not grep -q: under pipefail it exits at the first match and the producer dies of SIGPIPE,
+# so a focused app would read as lost.
+focus_ok() { a shell dumpsys window | grep mCurrentFocus | grep "$PKG" >/dev/null; }
 snap() { focus_ok || { echo "app lost focus before $1: $(a shell dumpsys window | grep mCurrentFocus)" >&2; exit 1; }; a exec-out screencap -p > "$RAW/$1.png"; }
 
 # Screen map (1344x2992): paper y 115..1850; colours rows y=1940 / 2100; tools y=2430; shapes y=2616.
