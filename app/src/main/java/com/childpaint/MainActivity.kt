@@ -1013,6 +1013,16 @@ class MainActivity : AppCompatActivity() {
      * the hand can pick them up again; holding one offers to throw it away.
      */
     private fun showPictures() {
+        // The folder is read on the IO worker, which also puts it after any delete
+        // or save still queued there: read here, a picture just thrown away came
+        // straight back in the grid that reopened over it.
+        IO.execute {
+            val entries = try { pictures.list() } catch (e: Exception) { emptyList() }
+            runOnUiThread { if (!isDestroyed && !isFinishing) showPictures(entries) }
+        }
+    }
+
+    private fun showPictures(entries: List<PictureStore.Entry>) {
         lateinit var dialog: BottomSheetDialog
         val columns = 3
         val grid = LinearLayout(this).apply {
@@ -1027,7 +1037,7 @@ class MainActivity : AppCompatActivity() {
             }
         }
         val current = currentPictureId
-        for (entry in pictures.list()) {
+        for (entry in entries) {
             tiles += pictureTile(entry.thumb, null, selected = entry.id == current).apply {
                 setOnClickListener {
                     dialog.dismiss()
@@ -1077,7 +1087,17 @@ class MainActivity : AppCompatActivity() {
         val image = ImageView(this).apply {
             scaleType = ImageView.ScaleType.FIT_CENTER
             if (thumb != null) {
-                BitmapFactory.decodeFile(thumb.absolutePath)?.let { setImageBitmap(it) }
+                // Off the UI thread: one decode per kept picture, and there may be
+                // dozens. RGB_565 halves the memory; a thumbnail is opaque anyway.
+                IO.execute {
+                    val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                    val bitmap = try {
+                        BitmapFactory.decodeFile(thumb.absolutePath, options)
+                    } catch (e: OutOfMemoryError) {
+                        null
+                    }
+                    if (bitmap != null) runOnUiThread { setImageBitmap(bitmap) }
+                }
             } else {
                 setImageResource(R.drawable.ic_save)
                 imageTintList = ColorStateList.valueOf(Color.WHITE)
