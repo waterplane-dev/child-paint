@@ -12,7 +12,7 @@ little with data: it has no internet access and nothing to send anywhere.
 - No data is collected, transmitted, sold, or shared with anyone, including
   the developer.
 - No ads, no analytics, no crash reporting, no third-party SDKs. The app's
-  only dependencies are AndroidX (`core-ktx`, `activity`, `appcompat`, `constraintlayout`)
+  only dependencies are AndroidX (`core-ktx`, `activity`, `appcompat`, `constraintlayout`, `exifinterface`)
   and Material Components — libraries, not services, and none of them phone
   home.
 - No accounts, no sign-in, no user-generated-content sharing of any kind.
