@@ -9,6 +9,7 @@ import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.media.AudioAttributes
+import android.media.MediaScannerConnection
 import android.media.Ringtone
 import android.media.RingtoneManager
 import android.net.Uri
@@ -1190,21 +1191,29 @@ class MainActivity : AppCompatActivity() {
     private fun newPictureId() = "p${System.currentTimeMillis()}"
 
     private fun saveViaMediaStore(bitmap: Bitmap, name: String): Boolean {
+        // Pending until the PNG is whole: the gallery hides it meanwhile, and a
+        // save that fails part-way is deleted instead of left as a broken picture.
         val values = ContentValues().apply {
             put(MediaStore.Images.Media.DISPLAY_NAME, name)
             put(MediaStore.Images.Media.MIME_TYPE, "image/png")
             put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/$GALLERY_FOLDER")
+            put(MediaStore.Images.Media.IS_PENDING, 1)
         }
         val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
             ?: return false
-        return try {
+        val written = try {
             contentResolver.openOutputStream(uri)?.use { out ->
                 bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             } ?: false
         } catch (e: Exception) {
-            contentResolver.delete(uri, null, null)
             false
         }
+        if (!written) {
+            contentResolver.delete(uri, null, null)
+            return false
+        }
+        contentResolver.update(uri, ContentValues().apply { put(MediaStore.Images.Media.IS_PENDING, 0) }, null, null)
+        return true
     }
 
     private fun saveToLegacyPictures(bitmap: Bitmap, name: String): Boolean = try {
@@ -1214,10 +1223,13 @@ class MainActivity : AppCompatActivity() {
         )
         dir.mkdirs()
         val file = File(dir, name)
-        FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        val written = FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 100, out) }
+        if (!written) file.delete()
         // Without this the picture does not show up in the gallery until a reboot.
-        MediaStore.Images.Media.insertImage(contentResolver, file.absolutePath, name, null)
-        true
+        // A scan, not MediaStore.insertImage: that one stores a second, JPEG copy,
+        // so every save showed up twice.
+        if (written) MediaScannerConnection.scanFile(this, arrayOf(file.absolutePath), arrayOf("image/png"), null)
+        written
     } catch (e: Exception) {
         false
     }
