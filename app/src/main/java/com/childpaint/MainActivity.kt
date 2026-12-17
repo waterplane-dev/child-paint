@@ -436,15 +436,18 @@ class MainActivity : AppCompatActivity() {
      */
     private fun restoreLastPicture() {
         IO.execute {
+            // An OutOfMemoryError here is uncaught on the worker, which kills the
+            // process, and since this runs on every launch the app would never open
+            // again. Losing the stand-ins beats that: the paper just starts blank.
             val flatFile = File(filesDir, AUTOSAVE_NAME)
-            val flat = if (flatFile.exists()) BitmapFactory.decodeFile(flatFile.absolutePath) else null
+            val flat = if (flatFile.exists()) decodeOrNull(flatFile) else null
             val sessionFile = File(filesDir, SESSION_NAME)
             val session = if (sessionFile.exists()) {
-                try { OpCodec.decode(sessionFile.readText()) } catch (e: Exception) { null }
+                try { OpCodec.decode(sessionFile.readText()) } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
             } else null
             val paper = session?.paperId?.let { id ->
                 val file = File(filesDir, "$PAPER_PREFIX$id.png")
-                if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+                if (file.exists()) decodeOrNull(file) else null
             }
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
@@ -1145,7 +1148,7 @@ class MainActivity : AppCompatActivity() {
         val flat = binding.paintView.exportBitmap()
         if (flat != null) storeCurrentPicture(flat, currentPictureId ?: newPictureId(), skipIfBlank = true)
         IO.execute {
-            val loaded = try { pictures.load(id) } catch (e: Exception) { null }
+            val loaded = try { pictures.load(id) } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
             runOnUiThread {
                 if (loaded == null) {
                     toast(getString(R.string.picture_open_failed))
@@ -1169,6 +1172,13 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private fun decodeOrNull(file: File): Bitmap? = try {
+        BitmapFactory.decodeFile(file.absolutePath)
+    } catch (e: OutOfMemoryError) {
+        Log.w(TAG, "out of memory decoding $file", e)
+        null
     }
 
     private fun isBlank(bitmap: Bitmap, paper: Int): Boolean {
