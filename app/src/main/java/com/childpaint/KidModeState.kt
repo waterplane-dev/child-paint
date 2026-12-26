@@ -54,14 +54,21 @@ class KidModeState(context: Context) {
             val until = prefs.getLong(KEY_BLOCKED_UNTIL, 0L)
             if (until <= 0L) return 0L
             val left = (until - System.currentTimeMillis() + 999L) / 1000L
-            return if (left < 0) 0 else left
+            // Never longer than one lockout: if the clock is set back (by hand, or
+            // by a network time correction) the stored instant moves into the far
+            // future, and the parent would be shut out of their own phone for as
+            // long as the clock was wrong.
+            return left.coerceIn(0L, LOCKOUT_MS / 1000L)
         }
 
     val remainingSeconds: Long
         get() {
             if (!hasTimeLimit) return Long.MAX_VALUE
             val left = (deadlineAt - System.currentTimeMillis()) / 1000L
-            return if (left < 0) 0 else left
+            // Never more than the limit the parent set, for the same reason: a clock
+            // set back would otherwise hand the child a session of any length.
+            val limit = totalSeconds.toLong()
+            return if (limit > 0) left.coerceIn(0L, limit) else left.coerceAtLeast(0L)
         }
 
     val expired: Boolean get() = active && hasTimeLimit && remainingSeconds <= 0L

@@ -29,10 +29,11 @@ const val UNREADABLE_SUFFIX = ".unreadable"
 /**
  * Reads and decodes [file]. Null when it is missing or unreadable; an unreadable
  * file is moved to `<name>.unreadable` first, so no later save can overwrite it.
+ * One too big for memory counts as unreadable: the stand-in's save would destroy it too.
  */
 fun readSessionOrSetAside(file: File): OpCodec.Session? {
     if (!file.exists()) return null
-    val session = try { OpCodec.decode(file.readText()) } catch (e: Exception) { null }
+    val session = try { OpCodec.decode(file.readText()) } catch (e: Exception) { null } catch (e: OutOfMemoryError) { null }
     if (session == null) setAside(file)
     return session
 }

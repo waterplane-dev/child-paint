@@ -195,4 +195,11 @@ class OpCodecTest {
             assertNull(it.content)
         }
     }
+
+    /** The photo id names a file, so one that walks out of the folder is refused. */
+    @Test
+    fun aPaperIdThatIsAPathIsRefused() {
+        val json = OpCodec.encode(session(emptyList(), paper = "photo-1")).replace("photo-1", "../../shared_prefs/kid_mode")
+        assertNull(OpCodec.decode(json))
+    }
 }

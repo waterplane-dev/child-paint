@@ -33,6 +33,8 @@ object OpCodec {
 
     private const val VERSION = 1
 
+    private val PAPER_ID = Regex("[A-Za-z0-9-]{1,64}")
+
     fun encode(session: Session): String = JSONObject().apply {
         put("v", VERSION)
         put("w", session.width)
@@ -47,9 +49,14 @@ object OpCodec {
         if (o.getInt("v") > VERSION) null
         else {
             val array = o.getJSONArray("ops")
-            Session(
+            val paper = if (o.isNull("paper")) null else o.getString("paper")
+            // The id becomes part of a file name (paper-<id>.png), so one that could
+            // step out of the folder ("../") makes the whole file unreadable rather
+            // than a path. Every id the app writes is a UUID.
+            if (paper != null && !PAPER_ID.matches(paper)) null
+            else Session(
                 o.getInt("w"), o.getInt("h"),
-                if (o.isNull("paper")) null else o.getString("paper"),
+                paper,
                 (0 until array.length()).map { decodeOp(array.getJSONObject(it)) }
             )
         }
